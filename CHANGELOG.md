@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.5](https://github.com/ccostes/rtl-sdr-rs/compare/v0.4.4...v0.4.5) - 2026-12-19
+
+### Fixed
+
+- return an error when no supported tuner is found
+
 ## [0.4.4](https://github.com/ccostes/rtl-sdr-rs/compare/v0.4.3...v0.4.4) - 2026-12-19
 
 ### Fixed
