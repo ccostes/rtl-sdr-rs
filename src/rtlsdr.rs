@@ -93,20 +93,15 @@ impl RtlSdr {
             info!("RTL-SDR Blog {} detected", blog);
         }
 
-        let tuner_id = match self.search_tuner() {
-            Some(tid) => {
-                info!("Got tuner ID {}", tid);
-                tid
-            }
-            None => {
-                panic!("Failed to find tuner, aborting");
-            }
-        };
+        let tuner_id = self
+            .search_tuner()
+            .ok_or_else(|| RtlsdrErr("no supported tuner found".to_string()))?;
+        info!("Got tuner ID {}", tuner_id);
 
         let tuner: Box<dyn Tuner> = match tuner_id {
             R820T_TUNER_ID => Box::new(R82xx::new_r820t(blog)),
             R828D_TUNER_ID => Box::new(R82xx::new_r828d(blog)),
-            _ => panic!("Unable to find recognized tuner"),
+            _ => return Err(RtlsdrErr(format!("tuner {tuner_id} is not supported"))),
         };
 
         self.tuner_xtal = match (tuner_id, blog) {
