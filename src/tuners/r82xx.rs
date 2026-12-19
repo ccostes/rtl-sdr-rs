@@ -49,9 +49,9 @@ const REG_INIT: [u8; NUM_CACHE_REGS] = [
 ];
 
 /* measured with a Racal 6103E GSM test set at 928 MHz with -60 dBm
-* input power, for raw results see:
-* http://steve-m.de/projects/rtl-sdr/gain_measurement/r820t/
-*/
+ * input power, for raw results see:
+ * http://steve-m.de/projects/rtl-sdr/gain_measurement/r820t/
+ */
 const VGA_BASE_GAIN: i32 = -47;
 const GAINS: [i32; 29] = [
     0, 9, 14, 27, 37, 77, 87, 125, 144, 157, 166, 197, 207, 229, 254, 280, 297, 328, 338, 364, 372,
