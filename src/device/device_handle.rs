@@ -112,6 +112,9 @@ impl DeviceHandle {
 
         info!("Opening device with file descriptor {}", fd);
 
+        if fd < 0 {
+            return Err(RtlsdrErr(format!("invalid file descriptor {fd}")));
+        }
         let fd = unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()?;
         let device = Device::from_fd(fd).wait().map_err(RtlsdrError::from_usb)?;
         Ok(device)
@@ -304,5 +307,15 @@ fn read_poll_timeout(timeout: Duration) -> Duration {
         Duration::from_millis(100)
     } else {
         timeout
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DeviceHandle;
+
+    #[test]
+    fn open_device_with_negative_fd_returns_error() {
+        assert!(DeviceHandle::open_device_with_fd(-1).is_err());
     }
 }
