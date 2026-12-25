@@ -3,10 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use mockall::predicate::{self, eq};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use crate::device::mock_device_handle::MockDeviceHandle;
 use crate::device::{Device, EEPROM_SIZE};
-use crate::DeviceId;
+use crate::rtlsdr::RtlSdr;
+use crate::{DeviceId, DirectSampleMode};
 
 use super::{BLOCK_IIC, BLOCK_SYS, CTRL_IN, CTRL_OUT, CTRL_TIMEOUT, EEPROM_ADDR, GPO};
 
@@ -342,4 +345,48 @@ fn test_device_id_enum_variants() {
     // Test debug representation
     assert_eq!(format!("{:?}", index_device_id), "Index(0)");
     assert_eq!(format!("{:?}", fd_device_id), "Fd(42)");
+}
+
+#[test]
+fn test_direct_sampling_off_restores_demod() {
+    // Last value written to each demod register, keyed by (page, address).
+    let demod = Arc::new(Mutex::new(HashMap::new()));
+    let written = demod.clone();
+
+    let mut mock_handle = MockDeviceHandle::new();
+    mock_handle.expect_claim_interface().returning(|_| Ok(()));
+    mock_handle
+        .expect_get_usb_strings()
+        .returning(|| Ok((None, None, None)));
+    // Registers read as the R820T chip ID, which also has the PLL lock bit set. The EEPROM reads
+    // as zero so that it doesn't force direct sampling on.
+    mock_handle
+        .expect_read_control()
+        .returning(|_, _, value, _, data, _| {
+            data.fill(if value == EEPROM_ADDR { 0 } else { 0x69 });
+            Ok(data.len())
+        });
+    mock_handle
+        .expect_write_control()
+        .returning(move |_, _, value, index, data, _| {
+            // Demod writes use block 0: index 0x10 | page, value (addr << 8) | 0x20.
+            if index >> 8 == 0 && value & 0xff == 0x20 {
+                let key = (index & 0x0f, value >> 8);
+                written.lock().unwrap().insert(key, data.to_vec());
+            }
+            Ok(data.len())
+        });
+
+    let mut sdr = RtlSdr::new(Device {
+        handle: mock_handle,
+    });
+    sdr.init().unwrap();
+    let before = demod.lock().unwrap().clone();
+
+    sdr.set_direct_sampling(DirectSampleMode::On).unwrap();
+    sdr.set_center_freq(7_000_000).unwrap();
+    assert_ne!(*demod.lock().unwrap(), before);
+
+    sdr.set_direct_sampling(DirectSampleMode::Off).unwrap();
+    assert_eq!(*demod.lock().unwrap(), before);
 }

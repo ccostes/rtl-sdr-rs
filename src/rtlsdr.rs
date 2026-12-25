@@ -346,10 +346,10 @@ impl RtlSdr {
                 self.set_i2c_repeater(false)?;
 
                 if Self::tuner_is_r82xx(self.tuner.get_info()?.id) {
-                    // tuner init already does all this
-                    // self.set_if_freq(R82XX_IF_FREQ);
+                    self.set_if_freq(self.tuner.get_if_freq()?)?;
+
                     // Enable spectrum inversion
-                    // handle.demod_write_reg(1, 0x15, 0x01, 1);
+                    self.handle.demod_write_reg(1, 0x15, 0x01, 1)?;
                 } else {
                     self.set_if_freq(0)?;
 
