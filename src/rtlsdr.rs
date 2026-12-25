@@ -199,9 +199,8 @@ impl RtlSdr {
     }
 
     pub fn set_if_freq(&self, freq: u32) -> Result<()> {
-        // Get corrected clock value - start with default
-        let rtl_xtal: u32 = DEF_RTL_XTAL_FREQ;
-        // Apply PPM correction
+        // Get corrected clock value
+        let rtl_xtal = self.get_xtal_freq();
         let base = 1u32 << 22;
         let if_freq: i32 = -(freq as f64 * base as f64 / rtl_xtal as f64) as i32;
 
@@ -384,13 +383,12 @@ impl RtlSdr {
         self.set_gpio(0, on)
     }
 
-    #[allow(dead_code)]
     pub fn get_xtal_freq(&self) -> u32 {
-        (self.xtal as f32 * (1.0 + self.corr as f32 / 1e6)) as u32
+        (self.xtal as f64 * (1.0 + self.corr as f64 / 1e6)) as u32
     }
 
     pub fn get_tuner_xtal_freq(&self) -> u32 {
-        (self.tuner_xtal as f32 * (1.0 + self.corr as f32 / 1e6)) as u32
+        (self.tuner_xtal as f64 * (1.0 + self.corr as f64 / 1e6)) as u32
     }
 
     #[allow(dead_code)]
@@ -516,7 +514,7 @@ impl RtlSdr {
     }
 
     fn set_sample_freq_correction(&self, ppm: i32) -> Result<()> {
-        let offs = (-ppm * 2_i32.pow(24) / 1_000_000) as i16;
+        let offs = (-(ppm as f64) * 2_f64.powi(24) / 1e6) as i16;
         self.handle
             .demod_write_reg(1, 0x3f, (offs & 0xff) as u16, 1)?;
         self.handle

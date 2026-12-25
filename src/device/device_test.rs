@@ -45,6 +45,57 @@ fn test_read_reg_u8() {
 }
 
 #[test]
+fn test_freq_correction_in_direct_sampling() {
+    use crate::rtlsdr::RtlSdr;
+    use crate::DirectSampleMode;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    let page_1 = Arc::new(Mutex::new(HashMap::new()));
+    let written = page_1.clone();
+
+    let mut mock_handle = MockDeviceHandle::new();
+    mock_handle
+        .expect_read_control()
+        .returning(|_, _, _, _, data, _| Ok(data.len()));
+    mock_handle
+        .expect_write_control()
+        .returning(move |_, _, value, index, data, _| {
+            // Single-byte writes to page 1 of the demodulator
+            if index == 0x11 && value & 0xff == 0x20 {
+                written.lock().unwrap().insert(value >> 8, data[0]);
+            }
+            Ok(data.len())
+        });
+
+    // The registers librtlsdr's formulas give for 10 MHz.
+    let expected = [
+        (50, [0x29, 0xc7, 0x66], [0x3c, 0xba]),
+        (-60, [0x29, 0xc6, 0xc6], [0x03, 0xee]),
+        (200, [0x29, 0xc8, 0x40], [0x32, 0xe5]),
+    ];
+    let mut sdr = RtlSdr::new(Device {
+        handle: mock_handle,
+    });
+    sdr.set_direct_sampling(DirectSampleMode::On).unwrap();
+    sdr.set_center_freq(10_000_000).unwrap();
+    for (ppm, if_freq, sample_rate) in expected {
+        sdr.set_freq_correction(ppm).unwrap();
+        let regs = page_1.lock().unwrap();
+        assert_eq!(
+            [0x19, 0x1a, 0x1b].map(|addr| regs[&addr]),
+            if_freq,
+            "{ppm} ppm"
+        );
+        assert_eq!(
+            [0x3e, 0x3f].map(|addr| regs[&addr]),
+            sample_rate,
+            "{ppm} ppm"
+        );
+    }
+}
+
+#[test]
 fn test_usb_strings_delegates_to_handle() {
     let mut mock_handle = MockDeviceHandle::new();
     mock_handle
