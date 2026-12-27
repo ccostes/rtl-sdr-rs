@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.7](https://github.com/ccostes/rtl-sdr-rs/compare/v0.4.6...v0.4.7) - 2026-12-27
+
+### Added
+
+- derive common traits and mark UsbDeviceSignature non-exhaustive
+- make the list of known devices public
+
+### Fixed
+
+- restore the IF frequency and spectrum inversion when leaving direct sampling
+
+### Other
+
+- Merge pull request #60 from killzoner/public-known-devices
+
 ## [0.4.6](https://github.com/ccostes/rtl-sdr-rs/compare/v0.4.5...v0.4.6) - 2026-12-25
 
 ### Fixed
