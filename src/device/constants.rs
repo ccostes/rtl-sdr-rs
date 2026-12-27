@@ -7,7 +7,8 @@
 use std::{collections::HashSet, sync::LazyLock, time::Duration};
 
 /// USB identifiers and name of a supported device model.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct UsbDeviceSignature {
     pub vid: u16,
     pub pid: u16,
