@@ -15,6 +15,7 @@ pub use async_read::{
     AsyncReadConfigChange, AsyncReadControlHandle, AsyncReadEvent, AsyncReadHandle, CancelHandle,
 };
 use device::Device;
+pub use device::{UsbDeviceSignature, KNOWN_DEVICES};
 use error::{Result, RtlsdrError};
 use rtlsdr::RtlSdr as Sdr;
 use tuners::r82xx::{R820T_TUNER_ID, R828D_TUNER_ID};
@@ -322,7 +323,7 @@ impl Drop for RtlSdr {
 
 #[cfg(test)]
 mod public_api_tests {
-    use super::{CancelHandle, Result, RtlSdr};
+    use super::{CancelHandle, Result, RtlSdr, KNOWN_DEVICES};
 
     #[allow(dead_code)]
     fn read_async_accepts_a_borrowed_callback(
@@ -331,5 +332,12 @@ mod public_api_tests {
         byte_count: &mut usize,
     ) -> Result<()> {
         sdr.read_async(1, 512, cancel, |buf| *byte_count += buf.len())
+    }
+
+    #[test]
+    fn known_devices_lists_the_generic_dongle() {
+        assert!(KNOWN_DEVICES
+            .iter()
+            .any(|device| (device.vid, device.pid) == (0x0bda, 0x2838)));
     }
 }
