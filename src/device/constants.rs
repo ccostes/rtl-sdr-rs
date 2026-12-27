@@ -6,12 +6,16 @@
 
 use std::{collections::HashSet, sync::LazyLock, time::Duration};
 
+/// USB identifiers and name of a supported device model.
+#[derive(Debug)]
 pub struct UsbDeviceSignature {
     pub vid: u16,
     pub pid: u16,
     pub description: &'static str,
 }
-const KNOWN_DEVICES: &[UsbDeviceSignature; 42] = &[
+
+/// The device models that this library recognizes.
+pub const KNOWN_DEVICES: &[UsbDeviceSignature] = &[
     UsbDeviceSignature {
         vid: 0x0bda,
         pid: 0x2832,
