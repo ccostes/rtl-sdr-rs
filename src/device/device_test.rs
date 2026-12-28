@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use crate::device::mock_device_handle::MockDeviceHandle;
 use crate::device::{Device, EEPROM_SIZE};
 use crate::rtlsdr::RtlSdr;
-use crate::{DeviceId, DirectSampleMode};
+use crate::{DeviceId, DirectSampleMode, TunerId};
 
 use super::{BLOCK_IIC, BLOCK_SYS, CTRL_IN, CTRL_OUT, CTRL_TIMEOUT, EEPROM_ADDR, GPO};
 
@@ -42,6 +42,52 @@ fn test_read_reg_u8() {
     };
     let result = device.read_reg(block, addr, 1).unwrap();
     assert_eq!(data_expected, result);
+}
+
+#[test]
+fn test_freq_correction_in_direct_sampling() {
+    let page_1 = Arc::new(Mutex::new(HashMap::new()));
+    let written = page_1.clone();
+
+    let mut mock_handle = MockDeviceHandle::new();
+    mock_handle
+        .expect_read_control()
+        .returning(|_, _, _, _, data, _| Ok(data.len()));
+    mock_handle
+        .expect_write_control()
+        .returning(move |_, _, value, index, data, _| {
+            // Single-byte writes to page 1 of the demodulator
+            if index == 0x11 && value & 0xff == 0x20 {
+                written.lock().unwrap().insert(value >> 8, data[0]);
+            }
+            Ok(data.len())
+        });
+
+    // The registers librtlsdr's formulas give for 10 MHz.
+    let expected = [
+        (50, [0x29, 0xc7, 0x66], [0x3c, 0xba]),
+        (-60, [0x29, 0xc6, 0xc6], [0x03, 0xee]),
+        (200, [0x29, 0xc8, 0x40], [0x32, 0xe5]),
+    ];
+    let mut sdr = RtlSdr::new(Device {
+        handle: mock_handle,
+    });
+    sdr.set_direct_sampling(DirectSampleMode::On).unwrap();
+    sdr.set_center_freq(10_000_000).unwrap();
+    for (ppm, if_freq, sample_rate) in expected {
+        sdr.set_freq_correction(ppm).unwrap();
+        let regs = page_1.lock().unwrap();
+        assert_eq!(
+            [0x19, 0x1a, 0x1b].map(|addr| regs[&addr]),
+            if_freq,
+            "{ppm} ppm"
+        );
+        assert_eq!(
+            [0x3e, 0x3f].map(|addr| regs[&addr]),
+            sample_rate,
+            "{ppm} ppm"
+        );
+    }
 }
 
 #[test]
@@ -347,8 +393,9 @@ fn test_device_id_enum_variants() {
     assert_eq!(format!("{:?}", fd_device_id), "Fd(42)");
 }
 
-#[test]
-fn test_direct_sampling_off_restores_demod() {
+type DemodRegisters = Arc<Mutex<HashMap<(u16, u16), Vec<u8>>>>;
+
+fn mock_r82xx(tuner: &'static str) -> (RtlSdr, DemodRegisters) {
     // Last value written to each demod register, keyed by (page, address).
     let demod = Arc::new(Mutex::new(HashMap::new()));
     let written = demod.clone();
@@ -358,12 +405,17 @@ fn test_direct_sampling_off_restores_demod() {
     mock_handle
         .expect_get_usb_strings()
         .returning(|| Ok((None, None, None)));
-    // Registers read as the R820T chip ID, which also has the PLL lock bit set. The EEPROM reads
-    // as zero so that it doesn't force direct sampling on.
+    // 0x69 is the chip ID with the PLL lock bit set. For an R828D, make
+    // the earlier R820T probe at 0x34 miss. Leave EEPROM overrides off.
     mock_handle
         .expect_read_control()
-        .returning(|_, _, value, _, data, _| {
-            data.fill(if value == EEPROM_ADDR { 0 } else { 0x69 });
+        .returning(move |_, _, value, _, data, _| {
+            let absent = tuner == TunerId::R828D && value == 0x34;
+            data.fill(if value == EEPROM_ADDR || absent {
+                0
+            } else {
+                0x69
+            });
             Ok(data.len())
         });
     mock_handle
@@ -381,6 +433,13 @@ fn test_direct_sampling_off_restores_demod() {
         handle: mock_handle,
     });
     sdr.init().unwrap();
+    assert_eq!(sdr.get_tuner_id().unwrap(), tuner);
+    (sdr, demod)
+}
+
+#[test]
+fn test_direct_sampling_off_restores_demod() {
+    let (mut sdr, demod) = mock_r82xx(TunerId::R820T);
     let before = demod.lock().unwrap().clone();
 
     sdr.set_direct_sampling(DirectSampleMode::On).unwrap();
@@ -389,4 +448,47 @@ fn test_direct_sampling_off_restores_demod() {
 
     sdr.set_direct_sampling(DirectSampleMode::Off).unwrap();
     assert_eq!(*demod.lock().unwrap(), before);
+}
+
+fn read_if(demod: &DemodRegisters) -> [u8; 3] {
+    let regs = demod.lock().unwrap();
+    [0x19, 0x1a, 0x1b].map(|addr| regs[&(1, addr)][0])
+}
+
+#[test]
+fn test_freq_correction_refreshes_tuner_if() {
+    for tuner in [TunerId::R820T, TunerId::R828D] {
+        let (mut sdr, demod) = mock_r82xx(tuner);
+        sdr.set_center_freq(100_000_000).unwrap();
+        sdr.set_sample_rate(2_048_000).unwrap();
+
+        // Different bandwidths select different IFs. Reapplying bandwidth
+        // should never be required to pick up a new crystal correction.
+        for bw in [300_000, 2_048_000, 3_000_000, 8_000_000] {
+            sdr.set_tuner_bandwidth(bw).unwrap();
+            let initial = read_if(&demod);
+            for ppm in [50, -60, 200, 0] {
+                sdr.set_freq_correction(ppm).unwrap();
+                let corrected = read_if(&demod);
+                sdr.set_tuner_bandwidth(bw).unwrap();
+                assert_eq!(corrected, read_if(&demod), "{tuner}, {bw} Hz, {ppm} ppm");
+            }
+            assert_eq!(read_if(&demod), initial, "{tuner}, {bw} Hz");
+        }
+    }
+}
+
+#[test]
+fn test_reset_freq_correction_after_sample_rate_change() {
+    let (mut sdr, demod) = mock_r82xx(TunerId::R820T);
+    sdr.set_center_freq(100_000_000).unwrap();
+    sdr.set_sample_rate(2_048_000).unwrap();
+    let initial = read_if(&demod);
+
+    sdr.set_freq_correction(50).unwrap();
+    sdr.set_sample_rate(2_048_000).unwrap();
+    assert_ne!(read_if(&demod), initial);
+
+    sdr.set_freq_correction(0).unwrap();
+    assert_eq!(read_if(&demod), initial);
 }
