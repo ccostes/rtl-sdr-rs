@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.8](https://github.com/ccostes/rtl-sdr-rs/compare/v0.4.7...v0.4.8) - 2026-12-28
+
+### Fixed
+
+- refresh the R82xx demodulator IF when changing PPM
+- apply the frequency correction to the IF and stop it overflowing above 127 ppm
+
 ## [0.4.7](https://github.com/ccostes/rtl-sdr-rs/compare/v0.4.6...v0.4.7) - 2026-12-27
 
 ### Added
