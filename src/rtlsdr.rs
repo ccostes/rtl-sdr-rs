@@ -227,6 +227,15 @@ impl RtlSdr {
         // Read corrected clock value into tuner
         self.tuner.set_xtal_freq(self.get_tuner_xtal_freq())?;
 
+        // R82xx retuning only updates the tuner PLL. Refresh the demodulator
+        // IF too, using the corrected clock and the current bandwidth's IF.
+        // Direct sampling sets the IF in set_center_freq below.
+        if matches!(self.direct_sampling, DirectSampleMode::Off)
+            && Self::tuner_is_r82xx(self.get_tuner_id()?)
+        {
+            self.set_if_freq(self.tuner.get_if_freq()?)?;
+        }
+
         // Retune to apply new correction value
         self.set_center_freq(self.freq)?;
         Ok(())
